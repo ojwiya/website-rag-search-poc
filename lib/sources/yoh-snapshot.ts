@@ -1,4 +1,5 @@
 import type { Property } from '../rag';
+import { inferPropertyTypeFromListing } from '../property-type';
 import {
   SCHEMA_VERSION,
   type CanonicalListing,
@@ -8,16 +9,6 @@ import { toAbsoluteCanonicalUrl, YOH_ORIGIN } from '../urls';
 
 export const YOH_SNAPSHOT_SOURCE = 'yoh-snapshot';
 export const YOH_SNAPSHOT_SOURCE_NAME = 'Source listing';
-
-function inferType(title: string): string {
-  const t = title.toLowerCase();
-  if (t.includes('villa')) return 'villa';
-  if (t.includes('apartment') || t.includes('flat')) return 'apartment';
-  if (t.includes('townhouse')) return 'townhouse';
-  if (t.includes('house')) return 'house';
-  if (t.includes('land') || t.includes('plot')) return 'land';
-  return 'property';
-}
 
 function snippetFrom(description: string, max = 220): string {
   const clean = (description || '').replace(/\s+/g, ' ').trim();
@@ -44,7 +35,7 @@ export function propertyToCanonical(p: Property): CanonicalListing {
     currency: p.currencyCode,
     beds: p.bedrooms,
     baths: p.bathrooms,
-    property_type: inferType(p.title),
+    property_type: inferPropertyTypeFromListing(p),
     lat: p.latitude,
     lng: p.longitude,
     thumbnail_url: p.thumbnail_url,

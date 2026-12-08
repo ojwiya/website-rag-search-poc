@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { searchProperties, filterProperties, inferPropertyType, loadProperties, parseSearchIntent, intentToWhere, intentToMilvusExpr, type Property } from './rag';
+import { searchProperties, filterProperties, inferPropertyType, inferPropertyTypeFromListing, loadProperties, parseSearchIntent, intentToWhere, intentToMilvusExpr, getSearchPlan, type Property } from './rag';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -43,6 +43,9 @@ const fixtures: Property[] = [
   prop({ id: 10, title: 'House in Murcia', country_slug: 'spain', locationName: 'Murcia', price: 200000, eurPrice: 200000, description: 'family house', bedrooms: 3 }),
   prop({ id: 11, title: 'House in Murcia', country_slug: 'spain', locationName: 'Murcia', price: 180000, eurPrice: 180000, description: 'family house', bedrooms: 2 }),
   prop({ id: 12, title: 'Villa in Cascais', country_slug: 'portugal', locationName: 'Cascais', price: 1200000, eurPrice: 1200000, description: 'luxury villa with pool', bedrooms: 4 }),
+  prop({ id: 13, title: 'Penthouse in Torrevieja', country_slug: 'spain', locationName: 'Torrevieja', price: 890000, eurPrice: 890000, description: 'top-floor residence with terrace', bedrooms: 3 }),
+  prop({ id: 14, title: 'House in La Trimouille', country_slug: 'france', locationName: 'La Trimouille', price: 220000, eurPrice: 220000, description: 'charming stone cottage with courtyard', bedrooms: 2 }),
+  prop({ id: 15, title: 'House in Mijas', country_slug: 'spain', locationName: 'Mijas, Andalusia', price: 310000, eurPrice: 310000, description: 'modern townhouse near the golf course', bedrooms: 3 }),
 ];
 
 // ---------------------------------------------------------------------------
@@ -330,6 +333,60 @@ describe('inferPropertyType', () => {
     expect(inferPropertyType('Apartment in Lisbon')).toBe('apartment');
     expect(inferPropertyType('House in France')).toBe('house');
     expect(inferPropertyType('Penthouse in NYC')).toBe('penthouse');
+  });
+});
+
+describe('inferPropertyTypeFromListing', () => {
+  it('reads cottage and townhouse from descriptions when the title is generic', () => {
+    expect(
+      inferPropertyTypeFromListing({
+        title: 'House in La Trimouille',
+        description: 'charming stone cottage with courtyard',
+      })
+    ).toBe('cottage');
+    expect(
+      inferPropertyTypeFromListing({
+        title: 'House in Mijas',
+        description: 'modern townhouse near the golf course',
+      })
+    ).toBe('townhouse');
+  });
+});
+
+describe('searchProperties — penthouse / cottage / townhouse type filters', () => {
+  it('"penthouse" returns only penthouses', () => {
+    const r = searchProperties(fixtures, 'penthouse', 20);
+    expect(r.length).toBeGreaterThan(0);
+    for (const p of r) {
+      expect(inferPropertyTypeFromListing(p)).toBe('penthouse');
+    }
+    expect(r.map((p) => p.id)).toContain(13);
+    expect(r.map((p) => p.id)).not.toContain(4);
+  });
+
+  it('"cottage" matches description-backed cottages, not generic houses', () => {
+    const r = searchProperties(fixtures, 'cottage', 20);
+    expect(r.map((p) => p.id)).toContain(14);
+    expect(r.map((p) => p.id)).not.toContain(1);
+    for (const p of r) {
+      expect(inferPropertyTypeFromListing(p)).toBe('cottage');
+    }
+  });
+
+  it('"townhouse" matches description-backed townhouses', () => {
+    const r = searchProperties(fixtures, 'townhouse', 20);
+    expect(r.map((p) => p.id)).toContain(15);
+    expect(r.map((p) => p.id)).not.toContain(6);
+    for (const p of r) {
+      expect(inferPropertyTypeFromListing(p)).toBe('townhouse');
+    }
+  });
+
+  it('treats type nouns as filters, not AND keywords', () => {
+    const plan = getSearchPlan('penthouse torrevieja');
+    expect(plan.intent.propertyType).toBe('penthouse');
+    expect(plan.scoringTerms).not.toContain('penthouse');
+    expect(plan.scoringTerms).toContain('torrevieja');
   });
 });
 

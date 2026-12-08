@@ -167,11 +167,26 @@ test.describe('Homes in the Sun — e2e', () => {
     await box.press('Enter');
     await expect(page.getByText('"villa costa del sol"')).toBeVisible();
     await waitForResults(page);
-    await page.locator('a:has-text("View details")').first().click();
+    // First card overall can be outside Spain (same relevance score / sort). Open a
+    // Costa del Sol / Andalusia card so the Spain buyer guide panel is always shown.
+    const spainCard = page
+      .locator('div.group')
+      .filter({
+        has: page.getByRole('heading', {
+          level: 3,
+          name: /Costa del Sol|Andalusia|Marbella|Málaga|Malaga|Alicante|Torrevieja|Murcia|Valencia/i,
+        }),
+      })
+      .getByRole('link', { name: 'View details' })
+      .first();
+    await expect(spainCard).toBeVisible();
+    await spainCard.click();
     await expect(page).toHaveURL(/\/properties\/\d+/);
     await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
     await expect(page.getByRole('link', { name: /View full listing/ })).toBeVisible();
-    await expect(page.getByRole('heading', { name: /Buying property in Spain/ })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: /Buying property in Spain as a foreign buyer/ })
+    ).toBeVisible();
   });
 
   test('Spain buying guide page loads with disclaimer', async ({ page }) => {

@@ -5,6 +5,7 @@ import {
   loadProperties,
   searchProperties,
   inferPropertyType,
+  inferPropertyTypeFromListing,
   type SearchIntent,
 } from './rag';
 
@@ -39,6 +40,10 @@ describe('parseSearchIntent — comparator correctness', () => {
     ['from 2 to 4 bedrooms spain', { country: 'spain', beds: { min: 2, max: 4 } }],
     ['2br apartment', { beds: { exact: 2 }, propertyType: 'apartment' }],
     ['2 br apartment', { beds: { exact: 2 }, propertyType: 'apartment' }],
+    ['penthouse spain', { country: 'spain', propertyType: 'penthouse' }],
+    ['cottage in france', { country: 'france', propertyType: 'cottage' }],
+    ['townhouse costa del sol', { propertyType: 'townhouse' }],
+    ['town house spain', { country: 'spain', propertyType: 'townhouse' }],
   ] as const)('%s', (q, expected) => {
     expect(intentOf(q)).toEqual(expected);
   });
@@ -131,6 +136,19 @@ describe('searchProperties — full-corpus structured filters have zero violatio
       q: 'house in valencia',
       check: (p: (typeof all)[0]) =>
         `${p.title} ${p.locationName} ${p.description || ''}`.toLowerCase().includes('valencia'),
+    },
+    {
+      q: 'penthouse',
+      check: (p: (typeof all)[0]) => inferPropertyTypeFromListing(p) === 'penthouse',
+    },
+    {
+      q: 'cottage',
+      check: (p: (typeof all)[0]) => inferPropertyTypeFromListing(p) === 'cottage',
+    },
+    {
+      q: 'townhouse spain',
+      check: (p: (typeof all)[0]) =>
+        p.country_slug === 'spain' && inferPropertyTypeFromListing(p) === 'townhouse',
     },
   ])('$q — every hit satisfies the structured/AND constraints', ({ q, check }) => {
     const rows = searchProperties(all, q, 1_000_000);

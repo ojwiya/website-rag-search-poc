@@ -1,6 +1,12 @@
 // RAG search — structured intent (metadata `where`) stays local.
 // Rank/retrieve against Zilliz/Milvus when configured; else local TF-IDF.
 
+import {
+  inferPropertyTypeFromListing as propertyListingType,
+} from './property-type';
+
+export { inferPropertyType, inferPropertyTypeFromListing } from './property-type';
+
 export interface Property {
   id: number;
   title: string;
@@ -80,27 +86,11 @@ export function filterProperties(
     if (opts.beds !== undefined && (p.bedrooms || 0) !== opts.beds) return false;
     if (opts.country && p.country_slug !== opts.country) return false;
     if (opts.propertyType) {
-      const type = inferPropertyType(p.title);
+      const type = propertyListingType(p);
       if (type !== opts.propertyType.toLowerCase()) return false;
     }
     return true;
   });
-}
-
-export function inferPropertyType(title: string): string {
-  const t = title.toLowerCase();
-  if (t.includes('villa')) return 'villa';
-  if (t.includes('apartment') || t.includes('flat')) return 'apartment';
-  if (t.includes('cottage')) return 'cottage';
-  if (t.includes('penthouse')) return 'penthouse';
-  if (t.includes('townhouse') || t.includes('town house')) return 'townhouse';
-  if (t.includes('bungalow')) return 'bungalow';
-  if (t.includes('farm') || t.includes('farmhouse')) return 'farmhouse';
-  if (t.includes('studio')) return 'studio';
-  // "house" last: penthouse/townhouse/farmhouse also contain "house"
-  // and must be matched by the more specific branches above first.
-  if (t.includes('house')) return 'house';
-  return 'other';
 }
 
 // Qualitative price-intent words -> structured price filters.
@@ -112,9 +102,12 @@ const PRICE_INTENT: { words: string[]; min?: number; max?: number }[] = [
 
 // Specific dwelling nouns -> title-type filter (not AND-keywords on description).
 // "house" / "home" stay generic (see GENERIC_NOUNS) so they do not exclude villas.
-const TYPE_MAP: { words: string[]; type: string }[] = [
+const TYPE_MAP: { words: string[]; phrases?: string[]; type: string }[] = [
   { words: ['apartment', 'apartments', 'flat', 'flats'], type: 'apartment' },
   { words: ['villa', 'villas'], type: 'villa' },
+  { words: ['cottage', 'cottages'], type: 'cottage' },
+  { words: ['penthouse', 'penthouses'], type: 'penthouse' },
+  { words: ['townhouse', 'townhouses'], phrases: ['town house'], type: 'townhouse' },
 ];
 
 // Country words -> country_slug so "france" filters by country, not by substring.
@@ -229,9 +222,12 @@ export function parseSearchIntent(query: string): {
   }
 
   for (const row of TYPE_MAP) {
-    if (row.words.some((w) => hasWord(q, w))) {
+    const phraseHit = row.phrases?.some((p) => q.includes(p)) ?? false;
+    const wordHit = row.words.some((w) => hasWord(q, w));
+    if (phraseHit || wordHit) {
       intent.propertyType = row.type;
       row.words.forEach((w) => handled.add(w));
+      row.phrases?.forEach((p) => markHandled(handled, p));
       break;
     }
   }
@@ -464,7 +460,7 @@ export function listingMatchesTerms(p: Property, scoringTerms: string[]): boolea
   const title = p.title.toLowerCase();
   const location = p.locationName.toLowerCase();
   const desc = (p.description || '').toLowerCase();
-  const type = inferPropertyType(p.title);
+  const type = propertyListingType(p);
   return scoringTerms.every(
     (term) =>
       title.includes(term) ||
@@ -504,7 +500,7 @@ export function searchProperties(
     const title = p.title.toLowerCase();
     const location = p.locationName.toLowerCase();
     const desc = (p.description || '').toLowerCase();
-    const type = inferPropertyType(p.title);
+    const type = propertyListingType(p);
 
     let score = 0;
     // Track which scoring terms actually matched this property, so we can
