@@ -43,6 +43,11 @@ async function defaultPostWebhook(url: string, body: unknown) {
 /**
  * Dual-write commercial events: local JSONL (dev), stdout (Vercel logs),
  * optional METRICS_WEBHOOK_URL. Never throws; callers decide HTTP status.
+ *
+ * Production (Vercel): JSONL usually fails on a read-only filesystem; `homes.event`
+ * lines in function logs are the default ledger until a webhook is configured.
+ * Set `METRICS_WEBHOOK_URL` to any HTTPS endpoint that accepts a JSON POST body
+ * (same shape as `CommercialEvent`). See `docs/mvp/metrics.md` for free options.
  */
 export async function recordEvent(
   entry: CommercialEvent,

@@ -1,6 +1,6 @@
 # HANDOFF — website-rag-search-poc ("Homes in the Sun")
 
-Portable summary for a new session. Last updated: **2026-09-15**.
+Portable summary for a new session. Last updated: **2026-12-08** (agent: HANDOFF open items).
 
 ## What this is
 
@@ -48,7 +48,7 @@ Not Chroma (101MB, dropped). Not in-process-only.
    - **`cheap` is word-boundary** so `cheaper than 300k` is max €300k, not the €250k cheap cap.
    - Query tokens strip leading/trailing punctuation (`pool,` → `pool`).
    - Comparator tokens (`than`, `between`) are consumed so AND-logic does not require them in listing text.
-   - **`apartment`/`flat`/`villa` set `propertyType`** (title via `inferPropertyType`) and are consumed so they are not AND-keywords on description. `house` stays generic. Local totals: `apartment cheaper than 300k` **1952** (was 2460); `Villa with pool, Costa del Sol` **723** (was 1432). Zilliz has no type scalar; filter runs after hydration.
+   - **Specific types set `propertyType`** (`apartment`, `flat`, `villa`, `cottage`, `penthouse`, `townhouse` / `town house`) via `TYPE_MAP` and are consumed so they are not AND-keywords on description. Title inference uses `inferPropertyType`; **cottage/townhouse** often appear only in the M0 description — `inferPropertyTypeFromListing` upgrades generic `House in …` titles when the body mentions cottage/townhouse. `house` stays generic. Zilliz has no type scalar; filter runs after hydration.
 2. **Retrieve/rank** — `searchListings` in `lib/milvus.ts`
    - If `ZILLIZ_TOKEN` set: Zilliz BM25 on residual text + scalar `filter` (`price`/`bedrooms`/`country`), then hydrate from JSON + AND-gate.
    - If unset or Zilliz errors: local TF-IDF (`rag/vector-index.json`) via `searchProperties`.
@@ -69,7 +69,7 @@ ZILLIZ_COLLECTION=listings
 
 Never `NEXT_PUBLIC_*`. Never paste the token into chat.
 
-**Vercel:** Production + Preview have `ZILLIZ_URI`, `ZILLIZ_TOKEN` (sensitive), `ZILLIZ_COLLECTION`. Redeployed 15 Sep 2026 (`f227787` in footer). Optional next env: `METRICS_WEBHOOK_URL` for durable click/lead ingest.
+**Vercel:** Production + Preview have `ZILLIZ_URI`, `ZILLIZ_TOKEN` (sensitive), `ZILLIZ_COLLECTION`. Redeployed 15 Sep 2026 (`f227787` in footer). **`METRICS_WEBHOOK_URL` is still unset** — code posts when set (`lib/event-log.ts`); see **Metrics (durable ledger)** below.
 
 ## Local ingest (already run 2026-08-25)
 
@@ -108,7 +108,7 @@ BASE_URL=http://127.0.0.1:3002 python3 scripts/agent/probe_search_correctness.py
 
 Goldens: `docs/agent-ops/golden-queries.json`. Structured price/bed/country filters must hold on **every** returned row (not a 50% sample).
 
-Last verified 2026-09-15: **oxlint clean**, **129/129 Vitest**. Prod `f227787`: healthcheck 7/7 200 (incl. Portugal), goldens 8/8, type-filter totals 1952 / 723.
+Last verified 2026-12-08: **`npm run check`** (oxlint + Vitest) and **`npm run build`** on branch `cursor/handoff-open-items-d8e6`. Prod smoke: run `BASE_URL=https://website-rag-search-poc.vercel.app npm run test:e2e` after merge deploy.
 
 NLP audit 2026-08-26 plus type-filter 2026-09-15: comparators hold on the full corpus. `apartment`/`villa` are title-type filters (1952 / 723 local totals). Do not judge AND-gate from public API snippets. Full write-up: `openwiki/testing/nlp-search-correctness.md`.
 
@@ -148,12 +148,20 @@ Buyer-agent contracts (no chat UI): `search`, `get_listing`, `get_country_guide`
 - M0 = frozen snapshot via `yoh-snapshot`. M3 fat mega-portal rescrape **forbidden**.
 - Prefer future agent-direct sources (Roccabox) for canonical URLs.
 
+## Metrics (durable ledger)
+
+`recordEvent` (`lib/event-log.ts`) always logs `homes.event` to stdout, tries local JSONL, and POSTs JSON to `METRICS_WEBHOOK_URL` when set. Failures are swallowed; redirect/lead APIs still return 200.
+
+**Owner action only** (agent must not sign up for services): pick a **free** sink and set the env in Vercel. Full comparison: `docs/mvp/metrics.md`.
+
+**Recommended default:** Google Apps Script web app appending rows to a Google Sheet (free personal account). Alternatives: Cloudflare Worker + KV free tier, Supabase free Postgres. **Until configured:** scrape Vercel runtime logs for `homes.event` (retention-limited, not durable).
+
 ## Open follow-ups (next agent)
 
-1. Optional: set Vercel `METRICS_WEBHOOK_URL` to a sheet/KV ingest. JSONL still dies on serverless; stdout `homes.event` is the current prod ledger.
+1. **Owner:** set `METRICS_WEBHOOK_URL` per `docs/mvp/metrics.md` (Google Sheet webhook recommended).
 2. Confirm Hermes catch-up jobs finished cleanly (`hermes -p homes-in-the-sun cron list`). Healthcheck should now pass Spain and Portugal.
-3. Playwright prod smoke: 8/9 on 15 Sep (`f227787`). The detail-page test still times out waiting for heading `/Buying property in Spain/` after search `villa costa del sol` — Spain panel is present on listing `1246805`; likely first-card / locator brittleness, not a missing guide.
+3. ~~Playwright prod smoke detail-page flake~~ — fixed: e2e opens a Spain-location card, not `.first()` on the grid (first hit can be non-Spain).
 4. M1/M2 Roccabox adapter — still **blocked** on BD/allowlist. Do not write `lib/sources/roccabox.ts` until that decision.
 5. Phase-2 partner lead forward — contracts first; do not auto-email `request_intro`.
 6. Spatial radius / true recency still out of scope (no gazetteer; no listing date).
-7. Cottage/penthouse/townhouse as type filters is still open; only apartment/villa landed.
+7. ~~Cottage/penthouse/townhouse type filters~~ — done on `cursor/handoff-open-items-d8e6`: `TYPE_MAP` + `inferPropertyTypeFromListing` (description fallback for cottage/townhouse; penthouse from title). Corpus counts (local JSON): penthouse ~528, cottage ~52, townhouse ~641.
